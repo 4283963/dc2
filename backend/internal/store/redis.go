@@ -104,3 +104,50 @@ func (s *RedisStore) GetOrderInfo(ctx context.Context, orderID string) (map[stri
 	key := fmt.Sprintf("order:%s", orderID)
 	return s.cli.HGetAll(ctx, key).Result()
 }
+
+type RiderState struct {
+	Lng       float64
+	Lat       float64
+	Accuracy  float64
+	UpdatedAt int64
+}
+
+func (s *RedisStore) GetRiderState(ctx context.Context, riderID string) (*RiderState, error) {
+	key := fmt.Sprintf("rider:%s:state", riderID)
+	vals, err := s.cli.HGetAll(ctx, key).Result()
+	if err != nil {
+		return nil, err
+	}
+	if len(vals) == 0 {
+		return nil, nil
+	}
+	lng, _ := strconv.ParseFloat(vals["lng"], 64)
+	lat, _ := strconv.ParseFloat(vals["lat"], 64)
+	acc, _ := strconv.ParseFloat(vals["accuracy"], 64)
+	ts, _ := strconv.ParseInt(vals["updated_at"], 10, 64)
+	return &RiderState{Lng: lng, Lat: lat, Accuracy: acc, UpdatedAt: ts}, nil
+}
+
+func (s *RedisStore) SetRiderState(ctx context.Context, riderID string, st *RiderState) error {
+	key := fmt.Sprintf("rider:%s:state", riderID)
+	return s.cli.HSet(ctx, key,
+		"lng", strconv.FormatFloat(st.Lng, 'f', -1, 64),
+		"lat", strconv.FormatFloat(st.Lat, 'f', -1, 64),
+		"accuracy", strconv.FormatFloat(st.Accuracy, 'f', -1, 64),
+		"updated_at", strconv.FormatInt(st.UpdatedAt, 10),
+	).Err()
+}
+
+func (s *RedisStore) GetLastRoute(ctx context.Context, riderID string) (string, error) {
+	key := fmt.Sprintf("rider:%s:last_route", riderID)
+	val, err := s.cli.Get(ctx, key).Result()
+	if err == redis.Nil {
+		return "", nil
+	}
+	return val, err
+}
+
+func (s *RedisStore) SetLastRoute(ctx context.Context, riderID string, routeJSON string) error {
+	key := fmt.Sprintf("rider:%s:last_route", riderID)
+	return s.cli.Set(ctx, key, routeJSON, 30*time.Minute).Err()
+}

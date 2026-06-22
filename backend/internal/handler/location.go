@@ -2,6 +2,7 @@ package handler
 
 import (
 	"context"
+	"encoding/json"
 	"log"
 	"net/http"
 	"strconv"
@@ -24,12 +25,17 @@ var upgrader = websocket.Upgrader{
 }
 
 type LocationHandler struct {
-	store *store.RedisStore
-	hub   *ws.Hub
+	store  *store.RedisStore
+	hub    *ws.Hub
+	filter *service.GPSFilter
 }
 
 func NewLocationHandler(s *store.RedisStore, hub *ws.Hub) *LocationHandler {
-	return &LocationHandler{store: s, hub: hub}
+	return &LocationHandler{
+		store:  s,
+		hub:    hub,
+		filter: service.NewGPSFilter(s),
+	}
 }
 
 func (h *LocationHandler) ReportLocation(c *gin.Context) {
@@ -41,11 +47,36 @@ func (h *LocationHandler) ReportLocation(c *gin.Context) {
 
 	ctx := c.Request.Context()
 
-	if err := h.store.UpdateRiderLocation(ctx, req.RiderID, req.Lng, req.Lat); err != nil {
+	result := h.filter.Filter(req.RiderID, &req)
+	if !result.Accepted {
+		c.JSON(http.StatusOK, gin.H{
+			"status":      "location_rejected",
+			"reason":      result.Reason,
+			"is_drifting": result.IsDrifting,
+		})
+		return
+	}
+
+	effectiveLng := result.Lng
+	effectiveLat := result.Lat
+
+	if err := h.store.UpdateRiderLocation(ctx, req.RiderID, effectiveLng, effectiveLat); err != nil {
 		log.Printf("redis geoadd error: %v", err)
 		c.JSON(http.StatusInternalServerError, gin.H{"error": "location update failed"})
 		return
 	}
+
+	now := time.Now().Unix()
+	acc := req.Accuracy
+	if result.IsDrifting && acc < 50 {
+		acc = 200
+	}
+	h.store.SetRiderState(ctx, req.RiderID, &store.RiderState{
+		Lng:       effectiveLng,
+		Lat:       effectiveLat,
+		Accuracy:  acc,
+		UpdatedAt: now,
+	})
 
 	orderIDs, err := h.store.GetRiderOrders(ctx, req.RiderID)
 	if err != nil {
@@ -84,13 +115,36 @@ func (h *LocationHandler) ReportLocation(c *gin.Context) {
 		})
 	}
 
-	route := service.OptimizeRoute(req.Lng, req.Lat, orders)
+	newRoute := service.OptimizeRoute(effectiveLng, effectiveLat, orders)
 
-	h.hub.PushRoute(req.RiderID, route)
+	var pushedRoute *model.RouteUpdate
+
+	lastRouteJSON, _ := h.store.GetLastRoute(ctx, req.RiderID)
+	if lastRouteJSON != "" {
+		var prevRoute model.RouteUpdate
+		if err := json.Unmarshal([]byte(lastRouteJSON), &prevRoute); err == nil {
+			if service.ShouldSuppressRouteUpdate(&prevRoute, newRoute) {
+				pushedRoute = &prevRoute
+			} else {
+				pushedRoute = newRoute
+			}
+		} else {
+			pushedRoute = newRoute
+		}
+	} else {
+		pushedRoute = newRoute
+	}
+
+	if pushedRoute != nil {
+		routeBytes, _ := json.Marshal(pushedRoute)
+		h.store.SetLastRoute(ctx, req.RiderID, string(routeBytes))
+		h.hub.PushRoute(req.RiderID, pushedRoute)
+	}
 
 	c.JSON(http.StatusOK, gin.H{
-		"status": "location_saved",
-		"route":  route,
+		"status":      "location_saved",
+		"route":       pushedRoute,
+		"is_drifting": result.IsDrifting,
 	})
 }
 

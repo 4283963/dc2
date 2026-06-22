@@ -2,6 +2,7 @@ import React, { useState, useEffect, useCallback } from 'react';
 import { View, StyleSheet, StatusBar, AppState } from 'react-native';
 import DeliveryMap from '../components/DeliveryMap';
 import RoutePanel from '../components/RoutePanel';
+import GpsStatusBar from '../components/GpsStatusBar';
 import { wsService } from '../services/websocket';
 import { locationService } from '../services/location';
 import { RouteUpdate, Waypoint } from '../types';
@@ -17,6 +18,7 @@ export default function MapScreen({ riderId }: Props) {
   const [riderLng, setRiderLng] = useState(DEFAULT_LNG);
   const [riderLat, setRiderLat] = useState(DEFAULT_LAT);
   const [waypoints, setWaypoints] = useState<Waypoint[]>([]);
+  const [isDrifting, setIsDrifting] = useState(false);
 
   const handleRouteUpdate = useCallback((route: RouteUpdate) => {
     setWaypoints(route.waypoints);
@@ -50,6 +52,7 @@ export default function MapScreen({ riderId }: Props) {
   return (
     <View style={styles.container}>
       <StatusBar barStyle="dark-content" />
+      <GpsStatusBar isDrifting={isDrifting} />
       <View style={styles.mapContainer}>
         <DeliveryMap
           riderLng={riderLng}
