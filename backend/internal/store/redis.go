@@ -151,3 +151,33 @@ func (s *RedisStore) SetLastRoute(ctx context.Context, riderID string, routeJSON
 	key := fmt.Sprintf("rider:%s:last_route", riderID)
 	return s.cli.Set(ctx, key, routeJSON, 30*time.Minute).Err()
 }
+
+func (s *RedisStore) SetPendingOpportunity(ctx context.Context, riderID string, oppJSON string, oppID string, ttlSec int) error {
+	key := fmt.Sprintf("rider:%s:opp:%s", riderID, oppID)
+	return s.cli.Set(ctx, key, oppJSON, time.Duration(ttlSec)*time.Second).Err()
+}
+
+func (s *RedisStore) GetPendingOpportunity(ctx context.Context, riderID string, oppID string) (string, error) {
+	key := fmt.Sprintf("rider:%s:opp:%s", riderID, oppID)
+	val, err := s.cli.Get(ctx, key).Result()
+	if err == redis.Nil {
+		return "", nil
+	}
+	return val, err
+}
+
+func (s *RedisStore) DeletePendingOpportunity(ctx context.Context, riderID string, oppID string) error {
+	key := fmt.Sprintf("rider:%s:opp:%s", riderID, oppID)
+	return s.cli.Del(ctx, key).Err()
+}
+
+func (s *RedisStore) MarkOpportunityRejected(ctx context.Context, riderID string, orderID string, ttl time.Duration) error {
+	key := fmt.Sprintf("rider:%s:opp_rejected:%s", riderID, orderID)
+	return s.cli.Set(ctx, key, "1", ttl).Err()
+}
+
+func (s *RedisStore) IsOpportunityRejected(ctx context.Context, riderID string, orderID string) (bool, error) {
+	key := fmt.Sprintf("rider:%s:opp_rejected:%s", riderID, orderID)
+	n, err := s.cli.Exists(ctx, key).Result()
+	return n > 0, err
+}

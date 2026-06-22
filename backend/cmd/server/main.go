@@ -33,10 +33,13 @@ func main() {
 		{
 			rider.POST("/location", locHandler.ReportLocation)
 			rider.GET("/ws", locHandler.WebSocketHandler)
+			rider.POST("/opportunities/accept", locHandler.AcceptOpportunity)
+			rider.POST("/opportunities/reject", locHandler.RejectOpportunity)
 		}
 
 		api.POST("/orders/assign", locHandler.AssignOrders)
 		api.POST("/orders/seed", locHandler.SeedOrder)
+		api.POST("/opportunities/check", locHandler.CheckOpportunity)
 		api.GET("/health", locHandler.HealthCheck)
 	}
 
