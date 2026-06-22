@@ -33,3 +33,17 @@ bin/
 obj/
 __pycache__/
 *.pyc
+
+# Go
+vendor/
+*.exe
+
+# React Native
+rider-app/node_modules/
+rider-app/.expo/
+rider-app/ios/Pods/
+rider-app/android/app/build/
+rider-app/android/.gradle/
+
+# Docker
+docker-compose.override.yml
